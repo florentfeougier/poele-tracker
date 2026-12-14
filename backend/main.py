@@ -1,0 +1,147 @@
+import os, sqlite3, json
+from datetime import datetime, timedelta
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from passlib.context import CryptContext
+from jose import JWTError, jwt
+
+SECRET_KEY = os.getenv("JWT_SECRET", "secret")
+ADMIN_PWD = os.getenv("ADMIN_PASSWORD", "admin")
+DB_PATH = "/app/data/poele.db"
+
+# CORRECTION CRUCIALE : On tronque à 72 caractères max pour éviter le crash bcrypt
+SAFE_ADMIN_PWD = ADMIN_PWD[:72]
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+security = HTTPBearer()
+app = FastAPI(title="Poêle Tracker API")
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    db = get_db()
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT UNIQUE, password_hash TEXT);
+        CREATE TABLE IF NOT EXISTS brands (id INTEGER PRIMARY KEY, name TEXT UNIQUE, prix_sac REAL, kg_par_sac REAL DEFAULT 15, essence TEXT, humidite REAL, origine TEXT, notes TEXT);
+        CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, t TEXT, type TEXT, puissance TEXT, consigne REAL, note TEXT);
+        CREATE TABLE IF NOT EXISTS stock_events (id INTEGER PRIMARY KEY, t TEXT, action TEXT, brand_id INTEGER, nb_sacs INTEGER, kg REAL, niveau_avant TEXT, niveau_apres TEXT, prix_sac REAL, magasin TEXT, note TEXT);
+        CREATE TABLE IF NOT EXISTS readings (id INTEGER PRIMARY KEY, t TEXT, lieu TEXT, temp REAL, hum REAL, vent INTEGER DEFAULT 0, pluie INTEGER DEFAULT 0, neige INTEGER DEFAULT 0, note TEXT);
+        CREATE TABLE IF NOT EXISTS edf_data (date TEXT PRIMARY KEY, watts TEXT);
+    """)
+    cursor = db.execute("SELECT id FROM users WHERE username='admin'")
+    if not cursor.fetchone():
+        db.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)", ("admin", pwd_context.hash(SAFE_ADMIN_PWD)))
+    
+    marques = [
+        ("Alpin Pellet Bio", 5.99, 15, "pin, sapin, épicéa", 10.0, "France", ""),
+        ("Cogra", 5.90, 15, "pin, sapin, épicéa (100% résineux)", 10.0, "France (Aveyron, Haute-Loire)", "")
+    ]
+    for m in marques:
+        db.execute("INSERT OR IGNORE INTO brands (name, prix_sac, kg_par_sac, essence, humidite, origine, notes) VALUES (?, ?, ?, ?, ?, ?, ?)", m)
+    db.commit()
+    db.close()
+
+init_db()
+
+def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    try:
+        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=["HS256"])
+        return payload
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Token invalide")
+
+@app.post("/api/login")
+def login(username: str, password: str):
+    db = get_db()
+    user = db.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+    db.close()
+    if user and pwd_context.verify(password[:72], user["password_hash"]):
+        token = jwt.encode({"sub": user["username"], "exp": datetime.utcnow() + timedelta(days=30)}, SECRET_KEY)
+        return {"access_token": token, "token_type": "bearer"}
+    raise HTTPException(status_code=401, detail="Identifiants incorrects")
+
+@app.post("/api/events", dependencies=[Depends(verify_token)])
+def add_event(type: str, t: str = None, puissance: str = "P1", consigne: float = 21.0, note: str = None):
+    db = get_db()
+    timestamp = t or datetime.now().isoformat()
+    db.execute("INSERT INTO events (t, type, puissance, consigne, note) VALUES (?, ?, ?, ?, ?)", (timestamp, type, puissance, consigne, note))
+    db.commit()
+    db.close()
+    return {"status": "ok"}
+
+@app.post("/api/stock", dependencies=[Depends(verify_token)])
+def add_stock(action: str, t: str = None, brand_id: int = None, nb_sacs: int = 0, kg: float = 0.0, niveau_avant: str = None, niveau_apres: str = None, prix_sac: float = 0.0, magasin: str = None, note: str = None):
+    db = get_db()
+    timestamp = t or datetime.now().isoformat()
+    db.execute("INSERT INTO stock_events (t, action, brand_id, nb_sacs, kg, niveau_avant, niveau_apres, prix_sac, magasin, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", 
+               (timestamp, action, brand_id, nb_sacs, kg, niveau_avant, niveau_apres, prix_sac, magasin, note))
+    db.commit()
+    db.close()
+    return {"status": "ok"}
+
+@app.post("/api/readings", dependencies=[Depends(verify_token)])
+def add_reading(lieu: str, temp: float, t: str = None, hum: float = None, vent: int = 0, pluie: int = 0, neige: int = 0, note: str = None):
+    db = get_db()
+    timestamp = t or datetime.now().isoformat()
+    db.execute("INSERT INTO readings (t, lieu, temp, hum, vent, pluie, neige, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", 
+               (timestamp, lieu, temp, hum, vent, pluie, neige, note))
+    db.commit()
+    db.close()
+    return {"status": "ok"}
+
+@app.get("/api/brands", dependencies=[Depends(verify_token)])
+def list_brands():
+    db = get_db()
+    brands = [dict(row) for row in db.execute("SELECT * FROM brands ORDER BY name").fetchall()]
+    db.close()
+    return brands
+
+@app.post("/api/edf/import", dependencies=[Depends(verify_token)])
+async def import_edf(file: UploadFile = File(...)):
+    if not file.filename.endswith('.csv'):
+        raise HTTPException(400, "Format CSV requis")
+    content = await file.read()
+    lines = content.decode('utf-8').strip().split('\n')
+    db = get_db()
+    jours_importes, erreurs = [], []
+    current_date, current_values = None, []
+    
+    for line in lines[2:]:
+        parts = line.strip().split(';')
+        if len(parts) == 3 and parts[1] == '' and parts[2] == '':
+            if current_date and len(current_values) == 48:
+                reordered = [current_values[0]] + list(reversed(current_values[1:]))
+                db.execute("INSERT OR REPLACE INTO edf_data (date, watts) VALUES (?, ?)", (current_date, json.dumps(reordered)))
+                jours_importes.append(current_date)
+            try:
+                current_date = datetime.strptime(parts[0], '%d/%m/%Y').strftime('%Y-%m-%d')
+                current_values = []
+            except ValueError:
+                current_date = None
+        elif len(parts) == 3 and current_date:
+            try:
+                current_values.append(int(parts[1]))
+            except ValueError:
+                pass
+    
+    if current_date and len(current_values) == 48:
+        reordered = [current_values[0]] + list(reversed(current_values[1:]))
+        db.execute("INSERT OR REPLACE INTO edf_data (date, watts) VALUES (?, ?)", (current_date, json.dumps(reordered)))
+        jours_importes.append(current_date)
+        
+    db.commit()
+    db.close()
+    return {"jours_importes": len(jours_importes), "dates": sorted(jours_importes), "erreurs": erreurs}
+
+@app.get("/api/dashboard", dependencies=[Depends(verify_token)])
+def get_dashboard():
+    db = get_db()
+    events = [dict(row) for row in db.execute("SELECT * FROM events ORDER BY t DESC LIMIT 10").fetchall()]
+    readings = [dict(row) for row in db.execute("SELECT * FROM readings ORDER BY t DESC LIMIT 5").fetchall()]
+    stock = [dict(row) for row in db.execute("SELECT * FROM stock_events ORDER BY t DESC LIMIT 5").fetchall()]
+    db.close()
+    return {"events": events, "readings": readings, "stock": stock}
