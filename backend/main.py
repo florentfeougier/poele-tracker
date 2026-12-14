@@ -277,3 +277,94 @@ def edf_day(date: str):
         "watts": json.loads(edf["watts"]) if edf else [],
         "events": [dict(e) for e in events]
     }
+
+# --- DASHBOARD COMPLET STYLE WEATHER APP ---
+@app.get("/api/stats/dashboard", dependencies=[Depends(verify_token)])
+def stats_dashboard():
+    db = get_db()
+    today = datetime.now().date().isoformat()
+    now = datetime.now()
+    
+    # 1. Dernière T° cuisine et extérieure
+    last_cuisine = db.execute("SELECT temp FROM readings WHERE lieu='cuisine' ORDER BY t DESC LIMIT 1").fetchone()
+    last_ext = db.execute("SELECT temp FROM readings WHERE lieu='exterieur' ORDER BY t DESC LIMIT 1").fetchone()
+    
+    # 2. Min/Max cuisine aujourd'hui
+    readings_c = db.execute("SELECT temp FROM readings WHERE date(t) = ? AND lieu='cuisine'", (today,)).fetchall()
+    temps_c = [r["temp"] for r in readings_c if r["temp"]]
+    t_min = round(min(temps_c), 1) if temps_c else None
+    t_max = round(max(temps_c), 1) if temps_c else None
+    
+    # 3. Humidité dernière
+    last_hum = db.execute("SELECT hum FROM readings WHERE hum IS NOT NULL ORDER BY t DESC LIMIT 1").fetchone()
+    
+    # 4. Durée de marche aujourd'hui
+    events = db.execute("SELECT * FROM events WHERE date(t) = ? ORDER BY t", (today,)).fetchall()
+    duree = 0
+    dernier = None
+    for e in events:
+        if e["type"] == "allumage":
+            dernier = datetime.fromisoformat(e["t"])
+        elif e["type"] == "arret" and dernier:
+            duree += (datetime.fromisoformat(e["t"]) - dernier).total_seconds() / 3600
+            dernier = None
+    if dernier:
+        duree += (now - dernier).total_seconds() / 3600
+    
+    # 5. Stock (avec inventaire)
+    dernier_inv = db.execute("SELECT nb_sacs, t FROM stock_events WHERE action='inventaire' ORDER BY t DESC LIMIT 1").fetchone()
+    if dernier_inv:
+        date_inv = dernier_inv["t"].split("T")[0]
+        base = dernier_inv["nb_sacs"]
+        achats_dep = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='achat' AND date(t) > ?", (date_inv,)).fetchone()[0]
+        verses_dep = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='versement' AND date(t) > ?", (date_inv,)).fetchone()[0]
+        stock = base + achats_dep - verses_dep
+    else:
+        achats = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='achat'").fetchone()[0]
+        verses = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='versement'").fetchone()[0]
+        stock = achats - verses
+    
+    # 6. Conso kg/j
+    fills = db.execute("SELECT t, nb_sacs FROM stock_events WHERE action='versement' ORDER BY t DESC LIMIT 2").fetchall()
+    kg_jour = None
+    if len(fills) >= 2:
+        t1 = datetime.fromisoformat(fills[1]["t"])
+        t2 = datetime.fromisoformat(fills[0]["t"])
+        jours = (t2 - t1).total_seconds() / 86400
+        if jours > 0:
+            kg_jour = round((fills[1]["nb_sacs"] * 15) / jours, 2)
+    
+    # 7. Coût
+    prix_sac = db.execute("SELECT prix_sac FROM brands LIMIT 1").fetchone()
+    prix = prix_sac["prix_sac"] if prix_sac else 6.0
+    cout = round((kg_jour or 0) * prix / 15, 2) if kg_jour else 0
+    
+    # 8. kWh EDF aujourd'hui
+    edf = db.execute("SELECT watts FROM edf_data WHERE date = ?", (today,)).fetchone()
+    kwh = 0
+    if edf:
+        watts = json.loads(edf["watts"])
+        kwh = round(sum(watts) * 0.5 / 1000, 2)
+    
+    # 9. Lever/coucher soleil (approximation pour Puy-Saint-André en décembre)
+    # On utilise une formule simple ou on pourrait appeler Open-Meteo
+    # Pour décembre à 1300m d'alt : ~8h05 lever, ~17h00 coucher
+    sunrise = "08:05"
+    sunset = "17:00"
+    
+    db.close()
+    return {
+        "temp_cuisine": last_cuisine["temp"] if last_cuisine else None,
+        "temp_ext": last_ext["temp"] if last_ext else None,
+        "temp_min": t_min,
+        "temp_max": t_max,
+        "humidite": last_hum["hum"] if last_hum else None,
+        "duree_marche_h": round(duree, 2),
+        "stock_sacs": stock,
+        "kg_jour": kg_jour,
+        "cout_jour": cout,
+        "kwh": kwh,
+        "sunrise": sunrise,
+        "sunset": sunset,
+        "date": now.strftime("%A, %H:%M")
+    }
