@@ -145,3 +145,116 @@ def get_dashboard():
     stock = [dict(row) for row in db.execute("SELECT * FROM stock_events ORDER BY t DESC LIMIT 5").fetchall()]
     db.close()
     return {"events": events, "readings": readings, "stock": stock}
+
+
+# --- STATISTIQUES ---
+@app.get("/api/stats/today", dependencies=[Depends(verify_token)])
+def stats_today():
+    db = get_db()
+    today = datetime.now().date().isoformat()
+    
+    # Durée de marche aujourd'hui
+    events = db.execute("SELECT * FROM events WHERE date(t) = ? ORDER BY t", (today,)).fetchall()
+    duree_totale = 0
+    dernier_allumage = None
+    for e in events:
+        if e["type"] == "allumage":
+            dernier_allumage = datetime.fromisoformat(e["t"])
+        elif e["type"] == "arret" and dernier_allumage:
+            arret = datetime.fromisoformat(e["t"])
+            duree_totale += (arret - dernier_allumage).total_seconds() / 3600
+            dernier_allumage = None
+    
+    # Si poêle encore allumé, compter jusqu'à maintenant
+    if dernier_allumage:
+        duree_totale += (datetime.now() - dernier_allumage).total_seconds() / 3600
+    
+    # Stock restant
+    achats = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='achat'").fetchone()[0]
+    verses = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='versement'").fetchone()[0]
+    stock_sacs = achats - verses
+    
+    # Conso moyenne kg/jour
+    fills = db.execute("SELECT t, nb_sacs FROM stock_events WHERE action='versement' ORDER BY t DESC LIMIT 2").fetchall()
+    kg_jour = None
+    if len(fills) >= 2:
+        t1 = datetime.fromisoformat(fills[1]["t"])
+        t2 = datetime.fromisoformat(fills[0]["t"])
+        jours = (t2 - t1).total_seconds() / 86400
+        if jours > 0:
+            kg = fills[1]["nb_sacs"] * 15
+            kg_jour = kg / jours
+    
+    # Montée T° aujourd'hui (cuisine)
+    readings = db.execute("SELECT temp FROM readings WHERE date(t) = ? AND lieu='cuisine' ORDER BY t", (today,)).fetchall()
+    temp_min = min([r["temp"] for r in readings if r["temp"]], default=None)
+    temp_max = max([r["temp"] for r in readings if r["temp"]], default=None)
+    montee_temp = round(temp_max - temp_min, 1) if temp_min and temp_max else None
+    
+    # Coût du jour (kg * prix_sac / 15)
+    prix_sac = db.execute("SELECT prix_sac FROM brands LIMIT 1").fetchone()
+    prix = prix_sac["prix_sac"] if prix_sac else 6.0
+    cout_jour = round((kg_jour or 0) * prix / 15, 2) if kg_jour else 0
+    
+    # Projection stock
+    jours_autonomie = round(stock_sacs * 15 / kg_jour, 1) if kg_jour and kg_jour > 0 else None
+    
+    db.close()
+    return {
+        "duree_marche_h": round(duree_totale, 2),
+        "stock_sacs": stock_sacs,
+        "kg_jour": round(kg_jour, 2) if kg_jour else None,
+        "montee_temp": montee_temp,
+        "cout_jour": cout_jour,
+        "jours_autonomie": jours_autonomie
+    }
+
+@app.get("/api/stats/history", dependencies=[Depends(verify_token)])
+def stats_history(days: int = 7):
+    db = get_db()
+    history = []
+    for i in range(days):
+        date = (datetime.now() - timedelta(days=i)).date().isoformat()
+        
+        # Durée marche
+        events = db.execute("SELECT * FROM events WHERE date(t) = ? ORDER BY t", (date,)).fetchall()
+        duree = 0
+        dernier = None
+        for e in events:
+            if e["type"] == "allumage":
+                dernier = datetime.fromisoformat(e["t"])
+            elif e["type"] == "arret" and dernier:
+                duree += (datetime.fromisoformat(e["t"]) - dernier).total_seconds() / 3600
+                dernier = None
+        
+        # T° extérieure
+        ext = db.execute("SELECT temp FROM readings WHERE date(t) = ? AND lieu='exterieur' LIMIT 1", (date,)).fetchone()
+        
+        # Conso EDF (kWh = somme des W * 0.5h / 1000)
+        edf = db.execute("SELECT watts FROM edf_data WHERE date = ?", (date,)).fetchone()
+        kwh = 0
+        if edf:
+            watts = json.loads(edf["watts"])
+            kwh = sum(watts) * 0.5 / 1000
+        
+        history.append({
+            "date": date,
+            "duree_h": round(duree, 2),
+            "temp_ext": ext["temp"] if ext else None,
+            "kwh": round(kwh, 2)
+        })
+    
+    db.close()
+    return list(reversed(history))
+
+@app.get("/api/edf/day", dependencies=[Depends(verify_token)])
+def edf_day(date: str):
+    db = get_db()
+    edf = db.execute("SELECT watts FROM edf_data WHERE date = ?", (date,)).fetchone()
+    events = db.execute("SELECT * FROM events WHERE date(t) = ? ORDER BY t", (date,)).fetchall()
+    db.close()
+    return {
+        "date": date,
+        "watts": json.loads(edf["watts"]) if edf else [],
+        "events": [dict(e) for e in events]
+    }
