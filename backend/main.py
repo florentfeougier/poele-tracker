@@ -368,3 +368,17 @@ def stats_dashboard():
         "sunset": sunset,
         "date": now.strftime("%A, %H:%M")
     }
+
+@app.get("/api/readings/today", dependencies=[Depends(verify_token)])
+def readings_today(lieu: str = None):
+    db = get_db()
+    today = datetime.now().date().isoformat()
+    query = "SELECT * FROM readings WHERE date(t) = ?"
+    params = [today]
+    if lieu:
+        query += " AND lieu = ?"
+        params.append(lieu)
+    query += " ORDER BY t"
+    rows = [dict(r) for r in db.execute(query, params).fetchall()]
+    db.close()
+    return rows
