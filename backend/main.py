@@ -153,7 +153,7 @@ def stats_today():
     db = get_db()
     today = datetime.now().date().isoformat()
     
-    # Durée de marche aujourd'hui
+    # 1. Durée de marche aujourd'hui
     events = db.execute("SELECT * FROM events WHERE date(t) = ? ORDER BY t", (today,)).fetchall()
     duree_totale = 0
     dernier_allumage = None
@@ -164,17 +164,26 @@ def stats_today():
             arret = datetime.fromisoformat(e["t"])
             duree_totale += (arret - dernier_allumage).total_seconds() / 3600
             dernier_allumage = None
-    
-    # Si poêle encore allumé, compter jusqu'à maintenant
     if dernier_allumage:
         duree_totale += (datetime.now() - dernier_allumage).total_seconds() / 3600
     
-    # Stock restant
-    achats = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='achat'").fetchone()[0]
-    verses = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='versement'").fetchone()[0]
-    stock_sacs = achats - verses
+    # 2. Calcul du stock FIABLE (avec inventaire)
+    dernier_inv = db.execute("SELECT nb_sacs, t FROM stock_events WHERE action='inventaire' ORDER BY t DESC LIMIT 1").fetchone()
     
-    # Conso moyenne kg/jour
+    if dernier_inv:
+        # On prend le dernier inventaire comme base, et on ajoute/soustrait ce qui s'est passé DEPUIS
+        date_inv = dernier_inv["t"].split("T")[0]
+        base_sacs = dernier_inv["nb_sacs"]
+        achats_dep = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='achat' AND date(t) > ?", (date_inv,)).fetchone()[0]
+        verses_dep = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='versement' AND date(t) > ?", (date_inv,)).fetchone()[0]
+        stock_sacs = base_sacs + achats_dep - verses_dep
+    else:
+        # Fallback : si aucun inventaire n'a jamais été fait, on fait la somme totale (moins fiable)
+        achats = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='achat'").fetchone()[0]
+        verses = db.execute("SELECT COALESCE(SUM(nb_sacs),0) FROM stock_events WHERE action='versement'").fetchone()[0]
+        stock_sacs = achats - verses
+    
+    # 3. Conso moyenne kg/jour (basée sur les 2 derniers versements)
     fills = db.execute("SELECT t, nb_sacs FROM stock_events WHERE action='versement' ORDER BY t DESC LIMIT 2").fetchall()
     kg_jour = None
     if len(fills) >= 2:
@@ -185,18 +194,17 @@ def stats_today():
             kg = fills[1]["nb_sacs"] * 15
             kg_jour = kg / jours
     
-    # Montée T° aujourd'hui (cuisine)
+    # 4. Montée T° aujourd'hui (cuisine)
     readings = db.execute("SELECT temp FROM readings WHERE date(t) = ? AND lieu='cuisine' ORDER BY t", (today,)).fetchall()
-    temp_min = min([r["temp"] for r in readings if r["temp"]], default=None)
-    temp_max = max([r["temp"] for r in readings if r["temp"]], default=None)
+    temps = [r["temp"] for r in readings if r["temp"]]
+    temp_min = min(temps) if temps else None
+    temp_max = max(temps) if temps else None
     montee_temp = round(temp_max - temp_min, 1) if temp_min and temp_max else None
     
-    # Coût du jour (kg * prix_sac / 15)
+    # 5. Coût et autonomie
     prix_sac = db.execute("SELECT prix_sac FROM brands LIMIT 1").fetchone()
     prix = prix_sac["prix_sac"] if prix_sac else 6.0
     cout_jour = round((kg_jour or 0) * prix / 15, 2) if kg_jour else 0
-    
-    # Projection stock
     jours_autonomie = round(stock_sacs * 15 / kg_jour, 1) if kg_jour and kg_jour > 0 else None
     
     db.close()
@@ -208,6 +216,17 @@ def stats_today():
         "cout_jour": cout_jour,
         "jours_autonomie": jours_autonomie
     }
+
+# AJOUT : Endpoint pour enregistrer un inventaire
+@app.post("/api/inventory", dependencies=[Depends(verify_token)])
+def add_inventory(nb_sacs: int, t: str = None):
+    db = get_db()
+    timestamp = t or datetime.now().isoformat()
+    db.execute("INSERT INTO stock_events (t, action, nb_sacs, kg) VALUES (?, 'inventaire', ?, ?)", 
+               (timestamp, nb_sacs, nb_sacs * 15))
+    db.commit()
+    db.close()
+    return {"status": "ok", "message": f"Inventaire de {nb_sacs} sacs enregistré."}
 
 @app.get("/api/stats/history", dependencies=[Depends(verify_token)])
 def stats_history(days: int = 7):
