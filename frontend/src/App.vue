@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-gray-100 p-4 max-w-md mx-auto">
-    <!-- Écran de Login -->
+    <!-- Login -->
     <div v-if="!token" class="bg-white p-6 rounded-xl shadow-md mt-10">
       <h1 class="text-2xl font-bold mb-4 text-center text-gray-800">🔥 Suivi Poêle</h1>
       <input v-model="username" placeholder="Utilisateur" class="w-full p-3 border border-gray-300 rounded-lg mb-3" />
@@ -9,30 +9,25 @@
       <p v-if="loginError" class="text-red-500 text-sm mt-2 text-center">{{ loginError }}</p>
     </div>
 
-    <!-- App principale -->
+    <!-- App -->
     <div v-else class="space-y-4">
-      <!-- En-tête -->
       <div class="bg-white p-4 rounded-xl shadow-md text-center">
         <h2 class="text-xl font-bold text-gray-800">🔥 Suivi Poêle</h2>
         <p class="text-sm text-gray-500">{{ new Date().toLocaleString('fr-FR') }}</p>
       </div>
 
-      <!-- Navigation Saisie / Dashboard -->
+      <!-- Nav -->
       <div class="flex gap-2">
         <button @click="showDashboard = false"
                 :class="!showDashboard ? 'bg-orange-500 text-white' : 'bg-white text-gray-700'"
-                class="flex-1 p-3 rounded-xl shadow font-bold">
-          ⚡ Saisie
-        </button>
+                class="flex-1 p-3 rounded-xl shadow font-bold">⚡ Saisie</button>
         <button @click="openDashboard"
                 :class="showDashboard ? 'bg-purple-600 text-white' : 'bg-white text-gray-700'"
-                class="flex-1 p-3 rounded-xl shadow font-bold">
-          📊 Dashboard
-        </button>
+                class="flex-1 p-3 rounded-xl shadow font-bold">📊 Dashboard</button>
       </div>
 
-      <!-- ============ ÉCRAN SAISIE ============ -->
-      <div v-if="!showDashboard" class="space-y-4">
+      <!-- ============ SAISIE ============ -->
+      <div v-if="!showDashboard">
         <div class="grid grid-cols-2 gap-4">
           <button @click="quickAction('allumage', 'P1', 21)" class="bg-orange-500 text-white p-6 rounded-xl shadow-lg font-bold active:scale-95 transition flex flex-col items-center gap-2">
             <span class="text-3xl">🔥</span> ALLUMER (P1)
@@ -46,14 +41,17 @@
           <button @click="showStockModal = true" class="bg-green-600 text-white p-6 rounded-xl shadow-lg font-bold active:scale-95 transition flex flex-col items-center gap-2">
             <span class="text-3xl">📦</span> SAC VERSÉ
           </button>
+          <!-- NOUVEAU BOUTON INVENTAIRE -->
+          <button @click="showInventoryModal = true" class="bg-indigo-600 text-white p-6 rounded-xl shadow-lg font-bold active:scale-95 transition flex flex-col items-center gap-2 col-span-2">
+            <span class="text-3xl">📋</span> FAIRE L'INVENTAIRE
+          </button>
         </div>
       </div>
 
-      <!-- ============ ÉCRAN DASHBOARD ============ -->
+      <!-- ============ DASHBOARD ============ -->
       <div v-else class="space-y-4">
         <div v-if="loadingDashboard" class="text-center text-gray-500 py-8">Chargement...</div>
         <div v-else>
-          <!-- Cards stats -->
           <div class="grid grid-cols-2 gap-3">
             <div class="bg-white p-4 rounded-xl shadow">
               <div class="text-xs text-gray-500">🔥 Marche aujourd'hui</div>
@@ -73,16 +71,12 @@
             </div>
           </div>
 
-          <!-- Stock -->
           <div class="bg-gradient-to-r from-green-500 to-emerald-600 text-white p-4 rounded-xl shadow">
-            <div class="text-xs opacity-80">📦 STOCK RESTANT</div>
+            <div class="text-xs opacity-80">📦 STOCK RESTANT (fiable)</div>
             <div class="text-3xl font-bold">{{ stats.stock_sacs }} sacs</div>
-            <div class="text-sm mt-1" v-if="stats.jours_autonomie">
-              ≈ {{ stats.jours_autonomie }} jours d'autonomie
-            </div>
+            <div class="text-sm mt-1" v-if="stats.jours_autonomie">≈ {{ stats.jours_autonomie }} jours d'autonomie</div>
           </div>
 
-          <!-- Graphique 7 jours -->
           <div class="bg-white p-4 rounded-xl shadow">
             <div class="text-sm font-bold mb-3">📈 7 derniers jours</div>
             <div class="space-y-2">
@@ -101,29 +95,6 @@
               </div>
             </div>
           </div>
-
-          <!-- Courbe EDF du jour -->
-          <div class="bg-white p-4 rounded-xl shadow">
-            <div class="text-sm font-bold mb-3">⚡ Courbe EDF aujourd'hui</div>
-            <div v-if="edfToday.watts.length === 0" class="text-gray-400 text-sm text-center py-4">Pas de données EDF</div>
-            <div v-else>
-              <div class="h-32 flex items-end gap-px">
-                <div v-for="(w, i) in edfToday.watts" :key="i"
-                     class="flex-1 rounded-t"
-                     :class="isAllumage(i) ? 'bg-orange-500' : 'bg-blue-400'"
-                     :style="{height: Math.min(100, w / 20) + '%'}"
-                     :title="formatTime(i) + ' : ' + w + 'W'">
-                </div>
-              </div>
-              <div class="flex justify-between text-xs text-gray-400 mt-1">
-                <span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>24h</span>
-              </div>
-              <div class="flex gap-4 mt-2 text-xs">
-                <div class="flex items-center gap-1"><span class="w-3 h-3 bg-blue-400 rounded"></span> Conso</div>
-                <div class="flex items-center gap-1"><span class="w-3 h-3 bg-orange-500 rounded"></span> Allumage</div>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -139,15 +110,6 @@
             <option value="sonde">Sonde poêle</option>
           </select>
           <input v-model.number="tempForm.temp" type="number" step="0.1" placeholder="Température (°C)" class="w-full p-3 border rounded-lg mb-3" inputmode="decimal" />
-          <input v-model.number="tempForm.hum" type="number" step="1" placeholder="Humidité (%) (optionnel)" class="w-full p-3 border rounded-lg mb-4" inputmode="decimal" />
-          <div class="mb-4">
-            <p class="text-sm font-semibold text-gray-600 mb-2">Météo (si extérieur) :</p>
-            <div class="flex gap-2 justify-around">
-              <button @click="tempForm.vent = tempForm.vent ? 0 : 1" :class="tempForm.vent ? 'bg-blue-200' : 'bg-gray-100'" class="p-2 rounded-lg border text-2xl">💨</button>
-              <button @click="tempForm.pluie = tempForm.pluie ? 0 : 1" :class="tempForm.pluie ? 'bg-blue-200' : 'bg-gray-100'" class="p-2 rounded-lg border text-2xl">🌧️</button>
-              <button @click="tempForm.neige = tempForm.neige ? 0 : 1" :class="tempForm.neige ? 'bg-blue-200' : 'bg-gray-100'" class="p-2 rounded-lg border text-2xl">❄️</button>
-            </div>
-          </div>
           <div class="flex gap-2">
             <button @click="showTempModal = false" class="flex-1 bg-gray-200 p-3 rounded-lg">Annuler</button>
             <button @click="saveTemp" class="flex-1 bg-blue-600 text-white p-3 rounded-lg font-bold">Enregistrer</button>
@@ -163,19 +125,25 @@
             <span class="text-sm text-gray-600">Nombre de sacs :</span>
             <input v-model.number="stockForm.nb_sacs" type="number" min="1" class="w-full p-3 border rounded-lg" />
           </label>
-          <label class="block mb-4">
-            <span class="text-sm text-gray-600">Niveau avant :</span>
-            <select v-model="stockForm.niveau_avant" class="w-full p-3 border rounded-lg bg-white">
-              <option value="vide">Vide (vis sans fin visible)</option>
-              <option value="1_4">1/4 plein</option>
-              <option value="moitie">Moitié</option>
-              <option value="3_4">3/4 plein</option>
-              <option value="plein">Plein</option>
-            </select>
-          </label>
           <div class="flex gap-2">
             <button @click="showStockModal = false" class="flex-1 bg-gray-200 p-3 rounded-lg">Annuler</button>
             <button @click="saveStock" class="flex-1 bg-green-600 text-white p-3 rounded-lg font-bold">Enregistrer</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ NOUVEAU : MODAL INVENTAIRE ============ -->
+      <div v-if="showInventoryModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+        <div class="bg-white p-6 rounded-xl w-full max-w-sm">
+          <h3 class="text-lg font-bold mb-2">📋 Inventaire du stock</h3>
+          <p class="text-sm text-gray-600 mb-4">Compte tes sacs physiques et entre le nombre total restant. Cela rendra le calcul du dashboard 100% fiable à partir d'aujourd'hui.</p>
+          <label class="block mb-4">
+            <span class="text-sm text-gray-600">Nombre de sacs ACTUELS dans le réservoir :</span>
+            <input v-model.number="inventoryForm.nb_sacs" type="number" min="0" class="w-full p-3 border rounded-lg text-2xl font-bold text-center mt-2" />
+          </label>
+          <div class="flex gap-2">
+            <button @click="showInventoryModal = false" class="flex-1 bg-gray-200 p-3 rounded-lg">Annuler</button>
+            <button @click="saveInventory" class="flex-1 bg-indigo-600 text-white p-3 rounded-lg font-bold">Valider l'inventaire</button>
           </div>
         </div>
       </div>
@@ -196,15 +164,16 @@ const loginError = ref('')
 
 const showTempModal = ref(false)
 const showStockModal = ref(false)
+const showInventoryModal = ref(false)
 const showDashboard = ref(false)
 const loadingDashboard = ref(false)
 
-const tempForm = ref({ lieu: 'cuisine', temp: '', hum: '', vent: 0, pluie: 0, neige: 0 })
-const stockForm = ref({ nb_sacs: 1, niveau_avant: '1_4' })
+const tempForm = ref({ lieu: 'cuisine', temp: '', hum: 0, vent: 0, pluie: 0, neige: 0 })
+const stockForm = ref({ nb_sacs: 1 })
+const inventoryForm = ref({ nb_sacs: 0 })
 
 const stats = ref(null)
 const history = ref([])
-const edfToday = ref({ watts: [], events: [] })
 
 const api = axios.create({ baseURL: '/api' })
 api.interceptors.request.use(config => {
@@ -240,7 +209,7 @@ const saveTemp = async () => {
   try {
     await api.post('/readings', null, { params: tempForm.value })
     showTempModal.value = false
-    tempForm.value = { lieu: 'cuisine', temp: '', hum: '', vent: 0, pluie: 0, neige: 0 }
+    tempForm.value = { lieu: 'cuisine', temp: '', hum: 0, vent: 0, pluie: 0, neige: 0 }
     alert('✅ Température enregistrée !')
   } catch (e) { alert('Erreur de connexion') }
 }
@@ -248,18 +217,21 @@ const saveTemp = async () => {
 const saveStock = async () => {
   try {
     const kg = stockForm.value.nb_sacs * 15
-    await api.post('/stock', null, { 
-      params: { 
-        action: 'versement', 
-        nb_sacs: stockForm.value.nb_sacs, 
-        kg: kg,
-        niveau_avant: stockForm.value.niveau_avant,
-        niveau_apres: 'plein'
-      } 
-    })
+    await api.post('/stock', null, { params: { action: 'versement', nb_sacs: stockForm.value.nb_sacs, kg: kg } })
     showStockModal.value = false
-    stockForm.value = { nb_sacs: 1, niveau_avant: '1_4' }
+    stockForm.value = { nb_sacs: 1 }
     alert('✅ Stock mis à jour !')
+  } catch (e) { alert('Erreur de connexion') }
+}
+
+const saveInventory = async () => {
+  if (inventoryForm.value.nb_sacs < 0) { alert('Nombre invalide'); return }
+  try {
+    await api.post('/inventory', null, { params: { nb_sacs: inventoryForm.value.nb_sacs } })
+    showInventoryModal.value = false
+    inventoryForm.value = { nb_sacs: 0 }
+    alert('✅ Inventaire enregistré ! Le dashboard est maintenant fiable.')
+    if (showDashboard.value) openDashboard() // Rafraîchir si on est sur le dashboard
   } catch (e) { alert('Erreur de connexion') }
 }
 
@@ -268,35 +240,17 @@ const openDashboard = async () => {
   loadingDashboard.value = true
   try {
     const today = new Date().toISOString().slice(0, 10)
-    const [s, h, e] = await Promise.all([
+    const [s, h] = await Promise.all([
       api.get('/stats/today'),
-      api.get('/stats/history?days=7'),
-      api.get(`/edf/day?date=${today}`)
+      api.get('/stats/history?days=7')
     ])
     stats.value = s.data
     history.value = h.data
-    edfToday.value = e.data
   } catch (err) { 
     console.error(err)
     alert('Erreur de chargement du dashboard')
   } finally {
     loadingDashboard.value = false
   }
-}
-
-const formatTime = (i) => {
-  const h = Math.floor(i / 2)
-  const m = (i % 2) * 30
-  return `${h}h${m.toString().padStart(2, '0')}`
-}
-
-const isAllumage = (index) => {
-  return edfToday.value.events.some(e => {
-    if (e.type !== 'allumage') return false
-    const d = new Date(e.t)
-    const slotH = Math.floor(index / 2)
-    const slotM = (index % 2) * 30
-    return d.getHours() === slotH && Math.floor(d.getMinutes() / 30) * 30 === slotM
-  })
 }
 </script>
