@@ -148,4 +148,262 @@
             <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
               
               <!-- Durée de marche -->
-              <div class
+              <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-4 border border-white/20">
+                <div class="text-blue-200 text-xs mb-2">🔥 DURÉE DE MARCHE</div>
+                <div class="flex items-end gap-2">
+                  <div class="text-3xl font-bold text-white">{{ dashboard.duree_marche_h }}</div>
+                  <div class="text-blue-200 text-sm mb-1">heures</div>
+                </div>
+                <div class="mt-2 bg-white/10 rounded-full h-2">
+                  <div class="bg-gradient-to-r from-orange-500 to-red-500 h-2 rounded-full"
+                       :style="{width: Math.min(100, (dashboard.duree_marche_h / 24) * 100) + '%'}"></div>
+                </div>
+              </div>
+
+              <!-- Stock -->
+              <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-4 border border-white/20">
+                <div class="text-green-200 text-xs mb-2">📦 STOCK RESTANT</div>
+                <div class="flex items-end gap-2">
+                  <div class="text-3xl font-bold text-white">{{ dashboard.stock_sacs }}</div>
+                  <div class="text-green-200 text-sm mb-1">sacs</div>
+                </div>
+                <div class="mt-2 bg-white/10 rounded-full h-2">
+                  <div class="bg-gradient-to-r from-green-500 to-emerald-500 h-2 rounded-full"
+                       :style="{width: Math.min(100, (dashboard.stock_sacs / 20) * 100) + '%'}"></div>
+                </div>
+              </div>
+
+              <!-- Conso kg/j -->
+              <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-4 border border-white/20">
+                <div class="text-orange-200 text-xs mb-2">📊 CONSO MOYENNE</div>
+                <div class="flex items-end gap-2">
+                  <div class="text-3xl font-bold text-white">{{ dashboard.kg_jour || '—' }}</div>
+                  <div class="text-orange-200 text-sm mb-1">kg/j</div>
+                </div>
+                <div class="text-orange-200/60 text-xs mt-2">≈ {{ dashboard.kg_jour ? (dashboard.kg_jour / 15).toFixed(1) : '—' }} sac/j</div>
+              </div>
+
+              <!-- Coût -->
+              <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-4 border border-white/20">
+                <div class="text-purple-200 text-xs mb-2">💰 COÛT DU JOUR</div>
+                <div class="flex items-end gap-2">
+                  <div class="text-3xl font-bold text-white">{{ dashboard.cout_jour }}</div>
+                  <div class="text-purple-200 text-sm mb-1">€</div>
+                </div>
+                <div class="text-purple-200/60 text-xs mt-2">≈ {{ (dashboard.cout_jour * 30).toFixed(0) }} €/mois</div>
+              </div>
+
+              <!-- kWh EDF -->
+              <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-4 border border-white/20">
+                <div class="text-yellow-200 text-xs mb-2">⚡ CONSO EDF</div>
+                <div class="flex items-end gap-2">
+                  <div class="text-3xl font-bold text-white">{{ dashboard.kwh }}</div>
+                  <div class="text-yellow-200 text-sm mb-1">kWh</div>
+                </div>
+                <div class="text-yellow-200/60 text-xs mt-2">Aujourd'hui</div>
+              </div>
+
+              <!-- Lever/Coucher soleil -->
+              <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-4 border border-white/20">
+                <div class="text-amber-200 text-xs mb-2">🌅 SOLEIL</div>
+                <div class="flex justify-between items-center">
+                  <div>
+                    <div class="flex items-center gap-1">
+                      <span class="text-yellow-400">↑</span>
+                      <span class="text-xl font-bold text-white">{{ dashboard.sunrise }}</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div class="flex items-center gap-1">
+                      <span class="text-orange-400">↓</span>
+                      <span class="text-xl font-bold text-white">{{ dashboard.sunset }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ MODALS ============ -->
+      <div v-if="showTempModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-sm">
+          <h3 class="text-lg font-bold mb-4">🌡️ Relevé de température</h3>
+          <select v-model="tempForm.lieu" class="w-full p-3 border rounded-lg mb-3">
+            <option value="cuisine">Cuisine</option>
+            <option value="salon">Salon</option>
+            <option value="canape">Canapé</option>
+            <option value="exterieur">Extérieur</option>
+            <option value="sonde">Sonde poêle</option>
+          </select>
+          <input v-model.number="tempForm.temp" type="number" step="0.1" placeholder="Température (°C)" class="w-full p-3 border rounded-lg mb-3" />
+          <div class="flex gap-2">
+            <button @click="showTempModal = false" class="flex-1 bg-gray-200 p-3 rounded-lg">Annuler</button>
+            <button @click="saveTemp" class="flex-1 bg-blue-600 text-white p-3 rounded-lg font-bold">Enregistrer</button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="showStockModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-sm">
+          <h3 class="text-lg font-bold mb-4">📦 Sac versé</h3>
+          <input v-model.number="stockForm.nb_sacs" type="number" min="1" class="w-full p-3 border rounded-lg mb-3" placeholder="Nombre de sacs" />
+          <div class="flex gap-2">
+            <button @click="showStockModal = false" class="flex-1 bg-gray-200 p-3 rounded-lg">Annuler</button>
+            <button @click="saveStock" class="flex-1 bg-green-600 text-white p-3 rounded-lg font-bold">Enregistrer</button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="showInventoryModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-sm">
+          <h3 class="text-lg font-bold mb-2">📋 Inventaire</h3>
+          <p class="text-sm text-gray-600 mb-4">Nombre de sacs entiers dans le placard :</p>
+          <input v-model.number="inventoryForm.nb_sacs" type="number" min="0" class="w-full p-3 border rounded-lg text-2xl font-bold text-center mb-4" />
+          <div class="flex gap-2">
+            <button @click="showInventoryModal = false" class="flex-1 bg-gray-200 p-3 rounded-lg">Annuler</button>
+            <button @click="saveInventory" class="flex-1 bg-indigo-600 text-white p-3 rounded-lg font-bold">Valider</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import axios from 'axios'
+
+const token = ref(localStorage.getItem('token'))
+const username = ref('admin')
+const password = ref('')
+const loginError = ref('')
+
+const showTempModal = ref(false)
+const showStockModal = ref(false)
+const showInventoryModal = ref(false)
+const showDashboard = ref(false)
+const loading = ref(false)
+const chartMode = ref('temp')
+
+const tempForm = ref({ lieu: 'cuisine', temp: '', hum: 0 })
+const stockForm = ref({ nb_sacs: 1 })
+const inventoryForm = ref({ nb_sacs: 0 })
+
+const dashboard = ref({
+  temp_cuisine: null, temp_ext: null, temp_min: null, temp_max: null,
+  duree_marche_h: 0, stock_sacs: 0, kg_jour: null, cout_jour: 0, kwh: 0,
+  sunrise: '08:05', sunset: '17:00', date: '', humidite: null
+})
+
+const hourlyTemp = ref(Array(24).fill(0))
+const hourlyEdf = ref(Array(48).fill(0))
+
+const api = axios.create({ baseURL: '/api' })
+api.interceptors.request.use(config => {
+  if (token.value) config.headers.Authorization = `Bearer ${token.value}`
+  return config
+})
+
+const login = async () => {
+  loginError.value = ''
+  try {
+    const res = await api.post(`/login?username=${username.value}&password=${password.value}`)
+    token.value = res.data.access_token
+    localStorage.setItem('token', token.value)
+    password.value = ''
+  } catch (e) { loginError.value = 'Identifiants incorrects' }
+}
+
+const logout = () => {
+  token.value = null
+  localStorage.removeItem('token')
+  showDashboard.value = false
+}
+
+const quickAction = async (type, puissance = null, consigne = null) => {
+  try {
+    await api.post('/events', null, { params: { type, puissance, consigne } })
+    alert('✅ Action enregistrée !')
+  } catch (e) { alert('Erreur de connexion') }
+}
+
+const saveTemp = async () => {
+  if (!tempForm.value.temp) { alert('Température requise'); return }
+  try {
+    await api.post('/readings', null, { params: tempForm.value })
+    showTempModal.value = false
+    tempForm.value = { lieu: 'cuisine', temp: '', hum: 0 }
+    alert('✅ Température enregistrée !')
+    if (showDashboard.value) openDashboard()
+  } catch (e) { alert('Erreur de connexion') }
+}
+
+const saveStock = async () => {
+  try {
+    await api.post('/stock', null, { params: { action: 'versement', nb_sacs: stockForm.value.nb_sacs, kg: stockForm.value.nb_sacs * 15 } })
+    showStockModal.value = false
+    stockForm.value = { nb_sacs: 1 }
+    alert('✅ Stock mis à jour !')
+    if (showDashboard.value) openDashboard()
+  } catch (e) { alert('Erreur de connexion') }
+}
+
+const saveInventory = async () => {
+  try {
+    await api.post('/inventory', null, { params: { nb_sacs: inventoryForm.value.nb_sacs } })
+    showInventoryModal.value = false
+    inventoryForm.value = { nb_sacs: 0 }
+    alert('✅ Inventaire enregistré !')
+    if (showDashboard.value) openDashboard()
+  } catch (e) { alert('Erreur de connexion') }
+}
+
+const openDashboard = async () => {
+  showDashboard.value = true
+  loading.value = true
+  try {
+    const today = new Date().toISOString().slice(0, 10)
+    const [d, h, e] = await Promise.all([
+      api.get('/stats/dashboard'),
+      api.get('/stats/history?days=1'),
+      api.get(`/edf/day?date=${today}`)
+    ])
+    dashboard.value = d.data
+    
+    // Données EDF pour graphique
+    if (e.data.watts && e.data.watts.length > 0) {
+      hourlyEdf.value = e.data.watts
+    }
+    
+    // Températures horaires (on utilise l'historique du jour)
+    // On récupère les readings du jour pour cuisine
+    const readingsRes = await api.get(`/readings/today?lieu=cuisine`)
+    if (readingsRes.data && readingsRes.data.length > 0) {
+      const byHour = {}
+      readingsRes.data.forEach(r => {
+        const hour = new Date(r.t).getHours()
+        byHour[hour] = r.temp
+      })
+      hourlyTemp.value = Array(24).fill(0).map((_, i) => byHour[i] || 0)
+    }
+  } catch (err) {
+    console.error(err)
+    alert('Erreur de chargement')
+  } finally {
+    loading.value = false
+  }
+}
+
+const formatHour = (i) => {
+  if (chartMode.value === 'edf') {
+    const h = Math.floor(i / 2)
+    return `${h}h`
+  }
+  return `${i}h`
+}
+
+const gaugeValue = ref(0.7) // sera calculé dynamiquement
+</script>
